@@ -14,8 +14,64 @@
     <script src="db.js"></script>
 
     <style>
-        .add-belt .btn { margin-top: 18px; }
+        .add-belt-footer { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
+        .kbd {
+            font-family: var(--mono);
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 6px;
+            background: var(--fill);
+            border: 1px solid var(--border);
+            color: var(--text-2);
+        }
+
+        /* Horizontally scrolling filter rows (Type / Size / Brand) */
+        .filter-scroll {
+            display: flex;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            overflow-y: hidden;
+            max-width: 100%;
+            scroll-behavior: smooth;
+            scrollbar-width: thin;
+            position: relative;
+        }
+        .filter-scroll > * { flex-shrink: 0; }
+        .chip-row.filter-scroll { padding: 4px 4px 10px; margin: -4px -4px -6px; }
+        .segmented.filter-scroll { display: flex; width: fit-content; }
+        .filter-scroll.fade-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+        .filter-scroll.fade-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+        .filter-scroll.fade-left.fade-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+
+        /* Brand dropdown */
+        .combo-new { color: var(--text-2); }
+        .combo-new b { color: var(--text); font-weight: 600; }
         .card-tools { display: flex; align-items: center; gap: 8px; }
+
+        /* Import modal */
+        .import-file { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-3); }
+        .import-file b { color: var(--text); font-weight: 500; }
+        .import-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .import-stats .stat { padding: 12px 14px; }
+        .import-stats .stat-value { font-size: 20px; margin-top: 4px; }
+        .import-issues {
+            background: var(--warning-bg);
+            border: 1px solid var(--warning-border);
+            border-radius: var(--r-card);
+            padding: 10px 14px;
+            font-size: 13px;
+            color: #92400E;
+            max-height: 120px;
+            overflow-y: auto;
+        }
+        .import-issues b { color: var(--warning); }
+        .import-issues ul { margin: 6px 0 0; padding-left: 18px; }
+        .import-preview { max-height: 240px; overflow-y: auto; }
+        .import-preview .table th { position: sticky; top: 0; z-index: 1; }
+        .import-mode .segmented { width: 100%; }
+        .import-mode .segmented button { flex: 1; justify-content: center; }
+        .import-mode .hint { margin-top: 6px; }
+        .import-mode .hint.danger { color: var(--danger); }
 
         .belt-search { margin-bottom: 18px; }
 
@@ -115,7 +171,7 @@
                 </div>
                 <div class="field">
                     <label for="beltBrand">Brand</label>
-                    <input id="beltBrand" placeholder="e.g. Royal, Gold, Spen">
+                    <input id="beltBrand" placeholder="Select or type a brand" autocomplete="off">
                 </div>
                 <div class="field">
                     <label for="beltLength">Width / length (mm)</label>
@@ -127,7 +183,10 @@
                 </div>
             </div>
 
-            <button class="btn btn-primary" onclick="addTimingBelt()"><script>document.write(icon('plus'))</script>Add timing belt</button>
+            <div class="add-belt-footer">
+                <button class="btn btn-primary" onclick="addTimingBelt()"><script>document.write(icon('plus'))</script>Add timing belt</button>
+                <span class="hint"><span class="kbd">Enter</span> or <span class="kbd">Tab</span> moves to the next field · <span class="kbd">Enter</span> on Quantity adds the belt</span>
+            </div>
         </section>
 
         <!-- STOCK -->
@@ -136,6 +195,8 @@
                 <div class="card-title">Stock</div>
                 <div class="card-tools">
                     <span class="badge badge-mono" id="totalStockBadge"></span>
+                    <button class="btn btn-secondary btn-sm" onclick="document.getElementById('importFile').click()" title="Import from Excel or CSV"><script>document.write(icon('upload'))</script>Import</button>
+                    <input type="file" id="importFile" accept=".xlsx,.xls,.csv" hidden onchange="handleImportFile(this)">
                     <button class="btn btn-secondary btn-sm" onclick="exportBelts('excel')" title="Download as Excel"><script>document.write(icon('sheet'))</script>Excel</button>
                     <button class="btn btn-secondary btn-sm" onclick="exportBelts('pdf')" title="Download as PDF"><script>document.write(icon('download'))</script>PDF</button>
                 </div>
@@ -151,6 +212,55 @@
 
     </div>
     </main>
+
+    <!-- IMPORT MODAL -->
+    <div class="modal" id="importModal">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h3>Import timing belts</h3>
+                <button class="icon-btn" title="Close" onclick="closeImport()"><script>document.write(icon('x'))</script></button>
+            </div>
+
+            <div class="modal-body">
+                <div class="import-file">
+                    <script>document.write(icon('sheet'))</script>
+                    <span><b id="importFileName"></b></span>
+                    <span style="margin-left:auto">Need the format? <a href="#" onclick="downloadImportTemplate(); return false;">Download template</a></span>
+                </div>
+
+                <div class="import-stats">
+                    <div class="stat"><div class="stat-label">Rows read</div><div class="stat-value" id="importRowCount">0</div></div>
+                    <div class="stat"><div class="stat-label">Type / size / brand groups</div><div class="stat-value" id="importGroupCount">0</div></div>
+                    <div class="stat"><div class="stat-label">Pieces to add</div><div class="stat-value" id="importPieceCount">0</div></div>
+                </div>
+
+                <div class="import-issues" id="importIssues" style="display:none"></div>
+
+                <div class="table-wrap import-preview">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Type</th><th>Size</th><th>Brand</th><th>Length (mm)</th><th class="num">Pieces</th></tr>
+                        </thead>
+                        <tbody id="importPreviewBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="field import-mode">
+                    <span class="label">How should this be imported?</span>
+                    <div class="segmented" id="importModeSeg">
+                        <button type="button" class="active" data-mode="add" onclick="setImportMode('add')">Add to current stock</button>
+                        <button type="button" data-mode="replace" onclick="setImportMode('replace')">Replace all current stock</button>
+                    </div>
+                    <div class="hint" id="importModeHint">Pieces are added alongside the existing stock.</div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeImport()">Cancel</button>
+                <button class="btn btn-primary" id="importConfirmBtn" onclick="confirmImport()"><script>document.write(icon('upload'))</script>Import</button>
+            </div>
+        </div>
+    </div>
 
     <!-- CUT MODAL -->
     <div class="modal-overlay" id="cutModal">
@@ -233,10 +343,170 @@
             await DB.saveAll("timingBelts", timingBelts);
         }
 
+        /* ===== Add form: Enter behaves like Tab; Enter on Quantity submits ===== */
+        const FORM_FIELDS = ["beltType", "beltSize", "beltBrand", "beltLength", "beltQty"];
+
+        function focusNextField(id) {
+            const i = FORM_FIELDS.indexOf(id);
+            if (i === FORM_FIELDS.length - 1) {
+                addTimingBelt();
+                return;
+            }
+            const next = document.getElementById(FORM_FIELDS[i + 1]);
+            next.focus();
+            next.select && next.select();
+        }
+
+        FORM_FIELDS.forEach(id => {
+            document.getElementById(id).addEventListener("keydown", e => {
+                if (e.key !== "Enter" || e.isComposing) return;
+                if (id === "beltBrand" && brandCombo.handleEnter()) {
+                    e.preventDefault();
+                    return;
+                }
+                e.preventDefault();
+                focusNextField(id);
+            });
+        });
+
+        /* ===== Brand dropdown (existing brands + "add new") ===== */
+        function allBrands() {
+            const counts = new Map();
+            timingBelts.forEach(b => {
+                const key = String(b.brand).trim().toLowerCase();
+                if (!key) return;
+                const cur = counts.get(key) || { name: String(b.brand).trim(), count: 0 };
+                cur.count++;
+                counts.set(key, cur);
+            });
+            return [...counts.values()].sort((a, b) => a.name.localeCompare(b.name));
+        }
+
+        // Use the existing spelling when a typed brand matches one case-insensitively
+        function canonicalBrand(name) {
+            const hit = allBrands().find(b => b.name.toLowerCase() === name.toLowerCase());
+            return hit ? hit.name : name;
+        }
+
+        const brandCombo = (function () {
+            const input = document.getElementById("beltBrand");
+            const list = document.createElement("div");
+            list.className = "combo-dropdown";
+            document.body.appendChild(list);
+            list.addEventListener("mousedown", e => e.preventDefault());   // keep focus in the input
+
+            let options = [];
+            let highlighted = -1;
+            let open = false;
+
+            function build() {
+                const q = input.value.trim().toLowerCase();
+                const brands = allBrands();
+                const starts = brands.filter(b => b.name.toLowerCase().startsWith(q));
+                const contains = brands.filter(b => !b.name.toLowerCase().startsWith(q) && b.name.toLowerCase().includes(q));
+                options = [...starts, ...contains].map(b => ({ value: b.name, meta: `${b.count} pc${b.count === 1 ? "" : "s"}` }));
+                const exact = brands.some(b => b.name.toLowerCase() === q);
+                if (q && !exact) options.push({ value: input.value.trim(), isNew: true });
+            }
+
+            function render() {
+                list.innerHTML = "";
+                if (!options.length) {
+                    list.innerHTML = `<div class="combo-empty">No brands yet — type one to add it</div>`;
+                }
+                options.forEach((opt, i) => {
+                    const row = document.createElement("div");
+                    row.className = "combo-option" + (i === highlighted ? " highlighted" : "");
+                    if (opt.isNew) {
+                        row.innerHTML = `<span class="combo-new">${icon("plus", "icon-sm")} Add new brand <b></b></span>`;
+                        row.querySelector("b").textContent = `"${opt.value}"`;
+                    } else {
+                        const label = document.createElement("span");
+                        label.textContent = opt.value;
+                        const meta = document.createElement("span");
+                        meta.className = "combo-option-meta";
+                        meta.textContent = opt.meta;
+                        row.append(label, meta);
+                    }
+                    row.addEventListener("click", () => choose(i));
+                    list.appendChild(row);
+                });
+                position();
+            }
+
+            function position() {
+                const r = input.getBoundingClientRect();
+                const opensUp = window.innerHeight - r.bottom < 220 && r.top > window.innerHeight - r.bottom;
+                list.style.left = r.left + "px";
+                list.style.width = Math.max(r.width, 220) + "px";
+                list.style.top = opensUp ? "" : (r.bottom + 4) + "px";
+                list.style.bottom = opensUp ? (window.innerHeight - r.top + 4) + "px" : "";
+            }
+
+            function show() {
+                build();
+                highlighted = -1;
+                open = true;
+                list.classList.add("open");
+                render();
+            }
+
+            function hide() {
+                open = false;
+                highlighted = -1;
+                list.classList.remove("open");
+            }
+
+            function choose(i) {
+                const opt = options[i];
+                if (!opt) return;
+                input.value = opt.value;
+                hide();
+                focusNextField("beltBrand");
+            }
+
+            input.addEventListener("focus", show);
+            input.addEventListener("input", show);
+            input.addEventListener("blur", hide);
+            input.addEventListener("keydown", e => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    if (!open) show();
+                    if (!options.length) return;
+                    const step = e.key === "ArrowDown" ? 1 : -1;
+                    highlighted = (highlighted + step + options.length) % options.length;
+                    render();
+                    list.children[highlighted]?.scrollIntoView({ block: "nearest" });
+                } else if (e.key === "Escape" && open) {
+                    e.stopPropagation();
+                    hide();
+                } else if (e.key === "Tab") {
+                    hide();
+                }
+            });
+            window.addEventListener("scroll", () => open && position(), true);
+            window.addEventListener("resize", () => open && position());
+
+            return {
+                // Enter picks the highlighted option (and moves on); returns true if it handled the key
+                handleEnter() {
+                    if (open && highlighted >= 0) {
+                        choose(highlighted);
+                        return true;
+                    }
+                    hide();
+                    return false;
+                },
+                refresh() { if (open) { build(); render(); } }
+            };
+        })();
+
+        function refreshBrandOptions() { brandCombo.refresh(); }
+
         async function addTimingBelt() {
             const type = document.getElementById("beltType").value.trim().toUpperCase();
             const size = document.getElementById("beltSize").value.trim();
-            const brand = document.getElementById("beltBrand").value.trim();
+            const brand = canonicalBrand(document.getElementById("beltBrand").value.trim());
             const length = parseInt(document.getElementById("beltLength").value);
             const qty = parseInt(document.getElementById("beltQty").value);
 
@@ -280,6 +550,7 @@
 
             renderTimingBelts();
             showToast(`Added ${qty} piece(s) of ${type} ${size} (${brand})`, "success");
+            document.getElementById("beltType").focus();
         }
 
         // Search follows the tab hierarchy: Type -> Size -> Brand -> Length (mm).
@@ -387,7 +658,7 @@
             html += `
                 <div class="tab-layer">
                     <div class="tab-layer-label">Type</div>
-                    <div class="segmented">
+                    <div class="segmented filter-scroll" data-layer="type">
             `;
             types.forEach(t => {
                 const isActive = t === selectedType;
@@ -412,7 +683,7 @@
                 html += `
                     <div class="tab-layer">
                         <div class="tab-layer-label">Size <span class="tab-layer-ctx">in ${selectedType}</span></div>
-                        <div class="chip-row">
+                        <div class="chip-row filter-scroll" data-layer="size">
                 `;
                 sizes.forEach(s => {
                     const isActive = s === selectedSize;
@@ -436,7 +707,7 @@
                 html += `
                     <div class="tab-layer">
                         <div class="tab-layer-label">Brand <span class="tab-layer-ctx">in ${selectedType} · ${selectedSize}</span></div>
-                        <div class="chip-row">
+                        <div class="chip-row filter-scroll" data-layer="brand">
                 `;
                 brands.forEach(b => {
                     const isActive = b === selectedBrand;
@@ -517,8 +788,49 @@
             html += `</div>`; // end pieces container
             html += `</div>`; // end tabs-wrapper
 
+            const prevScroll = {};
+            container.querySelectorAll(".filter-scroll").forEach(el => { prevScroll[el.dataset.layer] = el.scrollLeft; });
+
             container.innerHTML = html;
+
+            container.querySelectorAll(".filter-scroll").forEach(el => {
+                el.style.scrollBehavior = "auto";
+                el.scrollLeft = prevScroll[el.dataset.layer] || 0;
+                const active = el.querySelector(".active");
+                if (active) {
+                    const left = active.offsetLeft, right = left + active.offsetWidth;
+                    if (left < el.scrollLeft + 56) el.scrollLeft = left - 56;
+                    else if (right > el.scrollLeft + el.clientWidth - 56) el.scrollLeft = right - el.clientWidth + 56;
+                }
+                el.style.scrollBehavior = "";
+                updateScrollFade(el);
+            });
+            refreshBrandOptions();
         }
+
+        function updateScrollFade(el) {
+            const max = el.scrollWidth - el.clientWidth;
+            el.classList.toggle("fade-left", el.scrollLeft > 2);
+            el.classList.toggle("fade-right", max > 2 && el.scrollLeft < max - 2);
+        }
+
+        // Mouse wheel scrolls the filter rows sideways; update edge fades while scrolling
+        (function () {
+            const app = document.getElementById("timingBeltApp");
+            app.addEventListener("wheel", e => {
+                const row = e.target.closest(".filter-scroll");
+                if (!row || row.scrollWidth <= row.clientWidth) return;
+                if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+                e.preventDefault();
+                row.style.scrollBehavior = "auto";
+                row.scrollLeft += e.deltaY;
+                row.style.scrollBehavior = "";
+            }, { passive: false });
+            app.addEventListener("scroll", e => {
+                if (e.target.classList && e.target.classList.contains("filter-scroll")) updateScrollFade(e.target);
+            }, true);
+            window.addEventListener("resize", () => app.querySelectorAll(".filter-scroll").forEach(updateScrollFade));
+        })();
 
         // Tab selection event handlers
         /* EXPORT (Excel / PDF) — exports what the current search shows */
@@ -564,6 +876,228 @@
                 Exporter.pdf({ title: "Timing Belt Stock", subtitle, columns, rows, filename: "timing-belts" });
             }
         }
+
+        /* ================= IMPORT (Excel / CSV) =================
+           Same layout as the export: TYPE | SIZE | BRAND | LENGTH (MM).
+           A LENGTH cell can hold several pieces: "400, 350" or "500 ×2" (also "500 x2", "500*2"). */
+        let importState = { pieces: [], mode: "add" };
+
+        const escapeHtml = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+        function findImportColumns(rows) {
+            const tests = {
+                type: h => /^type/.test(h),
+                size: h => /^size/.test(h),
+                brand: h => /^br[a-z]*/.test(h),          // tolerates typos like "BRNAD"
+                length: h => /^(len|width)/.test(h)
+            };
+            for (let r = 0; r < Math.min(rows.length, 15); r++) {
+                const cols = {};
+                (rows[r] || []).forEach((cell, c) => {
+                    const h = String(cell).trim().toLowerCase();
+                    Object.entries(tests).forEach(([key, test]) => {
+                        if (cols[key] === undefined && test(h)) cols[key] = c;
+                    });
+                });
+                if (Object.keys(cols).length === 4) return { headerRow: r, cols };
+            }
+            return null;
+        }
+
+        // "400, 350" -> [400, 350]; "500 ×2" -> [500, 500]; returns null if any part is invalid
+        function parseLengths(value) {
+            const parts = String(value).split(/[,;\/\n]+/).map(p => p.trim()).filter(Boolean);
+            if (!parts.length) return null;
+            const out = [];
+            for (const part of parts) {
+                const m = part.match(/^(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:[x×*]\s*(\d+))?$/i);
+                if (!m) return null;
+                const len = Math.round(parseFloat(m[1]));
+                const count = m[2] ? parseInt(m[2], 10) : 1;
+                if (len <= 0 || count <= 0 || count > 1000) return null;
+                for (let i = 0; i < count; i++) out.push(len);
+            }
+            return out;
+        }
+
+        async function handleImportFile(input) {
+            const file = input.files[0];
+            input.value = "";                      // allow re-selecting the same file later
+            if (!file) return;
+
+            let rows;
+            try {
+                const buf = await file.arrayBuffer();
+                const wb = XLSX.read(buf, { type: "array" });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: true });
+            } catch (e) {
+                console.error(e);
+                showToast("Could not read this file. Please use .xlsx, .xls or .csv", "error");
+                return;
+            }
+
+            const found = findImportColumns(rows);
+            if (!found) {
+                showToast("Header row not found. The sheet needs TYPE, SIZE, BRAND and LENGTH (MM) columns.", "error");
+                return;
+            }
+
+            // Reuse existing spellings so "royal" lands in the existing "Royal" tab
+            const knownBrand = new Map();
+            timingBelts.forEach(b => {
+                const k = [b.type, b.size, String(b.brand).toLowerCase()].join("|");
+                if (!knownBrand.has(k)) knownBrand.set(k, b.brand);
+            });
+
+            const { headerRow, cols } = found;
+            const pieces = [];
+            const issues = [];
+            let rowCount = 0;
+
+            for (let r = headerRow + 1; r < rows.length; r++) {
+                const row = rows[r] || [];
+                const type = String(row[cols.type] ?? "").trim().toUpperCase();
+                const size = String(row[cols.size] ?? "").trim();
+                let brand = String(row[cols.brand] ?? "").trim();
+                const lengthCell = String(row[cols.length] ?? "").trim();
+
+                if (!type && !size && !brand && !lengthCell) continue;      // blank row
+                rowCount++;
+
+                const missing = [!type && "type", !size && "size", !brand && "brand", !lengthCell && "length"].filter(Boolean);
+                if (missing.length) {
+                    issues.push(`Row ${r + 1}: missing ${missing.join(", ")}`);
+                    continue;
+                }
+
+                const lengths = parseLengths(lengthCell);
+                if (!lengths) {
+                    issues.push(`Row ${r + 1}: can't read length "${lengthCell}"`);
+                    continue;
+                }
+
+                brand = knownBrand.get([type, size, brand.toLowerCase()].join("|")) || brand;
+                knownBrand.set([type, size, brand.toLowerCase()].join("|"), brand);
+                lengths.forEach(length => pieces.push({ type, size, brand, length }));
+            }
+
+            importState = { pieces, mode: "add" };
+            renderImportPreview(file.name, rowCount, issues);
+        }
+
+        function renderImportPreview(fileName, rowCount, issues) {
+            const groups = new Map();
+            importState.pieces.forEach(p => {
+                const k = [p.type, p.size, p.brand].join("|");
+                if (!groups.has(k)) groups.set(k, { ...p, lengths: [] });
+                groups.get(k).lengths.push(p.length);
+            });
+
+            document.getElementById("importFileName").textContent = fileName;
+            document.getElementById("importRowCount").textContent = rowCount;
+            document.getElementById("importGroupCount").textContent = groups.size;
+            document.getElementById("importPieceCount").textContent = importState.pieces.length;
+
+            const issuesEl = document.getElementById("importIssues");
+            if (issues.length) {
+                issuesEl.style.display = "block";
+                issuesEl.innerHTML = `<b>${issues.length} row${issues.length === 1 ? "" : "s"} will be skipped</b>
+                    <ul>${issues.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
+            } else {
+                issuesEl.style.display = "none";
+            }
+
+            const body = document.getElementById("importPreviewBody");
+            body.innerHTML = groups.size
+                ? [...groups.values()].map(g => `
+                    <tr>
+                        <td>${escapeHtml(g.type)}</td>
+                        <td class="mono">${escapeHtml(g.size)}</td>
+                        <td>${escapeHtml(g.brand)}</td>
+                        <td class="mono">${[...g.lengths].sort((a, b) => b - a).join(", ")}</td>
+                        <td class="num">${g.lengths.length}</td>
+                    </tr>`).join("")
+                : `<tr><td colspan="5" class="empty">No valid rows found in this file</td></tr>`;
+
+            document.getElementById("importConfirmBtn").disabled = !importState.pieces.length;
+            setImportMode("add");
+            const modal = document.getElementById("importModal");
+            modal.classList.add("open");
+        }
+
+        function setImportMode(mode) {
+            importState.mode = mode;
+            document.querySelectorAll("#importModeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+            const hint = document.getElementById("importModeHint");
+            hint.classList.toggle("danger", mode === "replace");
+            hint.textContent = mode === "replace"
+                ? `All ${timingBelts.length} existing piece${timingBelts.length === 1 ? "" : "s"} will be deleted and replaced by this file.`
+                : "Pieces are added alongside the existing stock.";
+        }
+
+        function closeImport() {
+            document.getElementById("importModal").classList.remove("open");
+        }
+
+        async function confirmImport() {
+            const { pieces, mode } = importState;
+            if (!pieces.length) return;
+
+            if (mode === "replace") {
+                const ok = await showConfirm(
+                    `This deletes all ${timingBelts.length} current timing belt pieces and replaces them with ${pieces.length} pieces from the file. This cannot be undone.`,
+                    { title: "Replace all stock?", confirmText: "Replace stock", isDanger: true }
+                );
+                if (!ok) return;
+            }
+
+            const firstSerial = await nextSerialNumber();       // serials are never reused, even after replace
+            const now = new Date().toLocaleString();
+            const baseId = Math.max(Date.now(), ...timingBelts.map(b => Number(b.id) || 0)) + 1;
+
+            const created = pieces.map((p, i) => ({
+                id: baseId + i,
+                serial: formatSerial(firstSerial + i),
+                type: p.type,
+                size: p.size,
+                brand: p.brand,
+                length: p.length,
+                originalLength: p.length,
+                createdAt: now,
+                updatedAt: now,
+                history: []
+            }));
+
+            timingBelts = mode === "replace" ? created : timingBelts.concat(created);
+
+            await DB.saveConfig("lastBeltSerial", firstSerial + pieces.length - 1);
+            await saveTimingBelts();
+
+            closeImport();
+            selectedType = created[0].type;
+            selectedSize = created[0].size;
+            selectedBrand = created[0].brand;
+            renderTimingBelts();
+            showToast(`Imported ${pieces.length} piece${pieces.length === 1 ? "" : "s"}${mode === "replace" ? " (stock replaced)" : ""}`, "success");
+        }
+
+        function downloadImportTemplate() {
+            const ws = XLSX.utils.aoa_to_sheet([
+                ["TYPE", "SIZE", "BRAND", "LENGTH (MM)"],
+                ["H", "320", "ROYAL", "400, 350"],
+                ["XL", "320", "ROYAL", "500 ×2"]
+            ]);
+            ws["!cols"] = [{ wch: 10 }, { wch: 10 }, { wch: 18 }, { wch: 30 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Timing Belts");
+            XLSX.writeFile(wb, "timing-belts-import-template.xlsx");
+        }
+
+        // Close import modal on backdrop click
+        document.getElementById("importModal").addEventListener("click", e => {
+            if (e.target.id === "importModal") closeImport();
+        });
 
         function selectType(type) {
             selectedType = type;
@@ -690,6 +1224,7 @@
         document.addEventListener("keydown", function (e) {
             if (e.key === "Escape") {
                 closeCutModal();
+                if (!document.getElementById("uiConfirmModal")?.classList.contains("open")) closeImport();
                 return;
             }
 
