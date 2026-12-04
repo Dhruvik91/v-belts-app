@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Inventory</title>
+    <script src="auth.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="theme.css">
     <script src="vendor/jspdf.umd.min.js"></script>
@@ -116,6 +117,12 @@
         .bulk-table input { height: 36px; }
         .bulk-table .row-remove { width: 48px; padding-left: 0; text-align: center; }
 
+        /* History remark (negative stock, imports) */
+        .hist-remark { margin-top: 3px; font-size: 12px; color: var(--text-3); }
+        .hist-remark b { color: var(--text-2); font-weight: 500; }
+        .hist-remark.warn { color: var(--danger); }
+
+
         /* ===== PRODUCT DETAILS MODAL ===== */
         .details-summary {
             display: grid;
@@ -151,13 +158,15 @@
             <div class="page-header">
                 <div>
                     <h1>Inventory</h1>
-                    <p>All V-belt products grouped by category. Select a row, then press <span class="kbd">F2</span> to edit or <span class="kbd">F3</span> for details.</p>
+                    <p>All V-belt products grouped by category. <span class="kbd">F2</span> search · select a row, then <span class="kbd">F3</span> details or <span class="kbd">F4</span> edit.</p>
                 </div>
                 <div class="page-actions">
                     <label class="search">
                         <script>document.write(icon('search'))</script>
-                        <input type="text" id="searchProduct" placeholder="Search products">
+                        <input type="text" id="searchProduct" placeholder="Search products · F2">
                     </label>
+                    <button class="btn btn-secondary" onclick="document.getElementById('importFile').click()" title="Import from Excel or CSV"><script>document.write(icon('upload'))</script>Import</button>
+                    <input type="file" id="importFile" accept=".xlsx,.xls,.csv" hidden onchange="handleImportFile(this)">
                     <button class="btn btn-secondary" onclick="exportInventory('excel')" title="Download as Excel"><script>document.write(icon('sheet'))</script>Excel</button>
                     <button class="btn btn-secondary" onclick="exportInventory('pdf')" title="Download as PDF"><script>document.write(icon('download'))</script>PDF</button>
                     <a class="btn btn-primary" href="index.html#addProduct"><script>document.write(icon('plus'))</script>Add product</a>
@@ -251,6 +260,55 @@
 
     </div>
     </main>
+
+    <!-- IMPORT MODAL -->
+    <div class="modal" id="importModal">
+        <div class="modal-content modal-wide">
+            <div class="modal-header">
+                <h3>Import V-belt stock</h3>
+                <button class="icon-btn" title="Close" onclick="closeImport()"><script>document.write(icon('x'))</script></button>
+            </div>
+
+            <div class="modal-body">
+                <div class="import-file">
+                    <script>document.write(icon('sheet'))</script>
+                    <span><b id="importFileName"></b></span>
+                    <span style="margin-left:auto">Need the format? <a href="#" onclick="downloadImportTemplate(); return false;">Download template</a></span>
+                </div>
+
+                <div class="import-stats">
+                    <div class="stat"><div class="stat-label">Rows read</div><div class="stat-value" id="importRowCount">0</div></div>
+                    <div class="stat"><div class="stat-label">New products</div><div class="stat-value" id="importNewCount">0</div></div>
+                    <div class="stat"><div class="stat-label">Existing products updated</div><div class="stat-value" id="importUpdateCount">0</div></div>
+                </div>
+
+                <div class="import-issues" id="importIssues" hidden></div>
+
+                <div class="table-wrap import-preview">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Product</th><th>Category</th><th class="num">Current</th><th class="num">File qty</th><th class="num">New stock</th><th></th></tr>
+                        </thead>
+                        <tbody id="importPreviewBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="field import-mode">
+                    <span class="label">How should quantities be used?</span>
+                    <div class="segmented" id="importModeSeg">
+                        <button type="button" class="active" data-mode="add" onclick="setImportMode('add')">Add to current stock</button>
+                        <button type="button" data-mode="set" onclick="setImportMode('set')">Set stock to file quantity</button>
+                    </div>
+                    <div class="hint" id="importModeHint"></div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeImport()">Cancel</button>
+                <button class="btn btn-primary" id="importConfirmBtn" onclick="confirmImport()"><script>document.write(icon('upload'))</script>Import</button>
+            </div>
+        </div>
+    </div>
 
     <!-- PRODUCT DETAILS MODAL -->
     <div class="modal" id="productDetailsModal">
@@ -428,7 +486,7 @@
             <div class="product-main">
                 <div class="product-name">
                     <b>${p.name}</b>
-                    ${isLow ? '<span class="badge badge-danger">Low stock</span>' : ''}
+                    ${p.qty < 0 ? '<span class="badge badge-danger">Negative stock</span>' : isLow ? '<span class="badge badge-danger">Low stock</span>' : ''}
                 </div>
                 <div class="product-meta">
                     <span class="mono">Qty <b class="${isLow ? 'qty-out' : ''}">${p.qty}</b></span>
@@ -649,16 +707,26 @@
             const qty = parseInt(editProdQty.value);
             const min = parseInt(editProdMin.value);
 
-            if (!name || isNaN(qty) || isNaN(min) || qty < 0 || min < 0) {
-                showToast("Please enter a valid product name and non-negative quantities", "error");
+            if (!name || isNaN(qty) || isNaN(min) || min < 0) {
+                showToast("Please enter a valid product name, quantity and min quantity", "error");
                 return;
             }
 
-            const product = products.find(p => p.id === editProductId);
+            const editedId = editProductId;
+            const product = products.find(p => p.id === editedId);
             if (!product) return;
 
-            const now = new Date();
             const qtyChange = qty - product.qty;
+
+            // Setting stock below zero is allowed, but needs a remark + who did it
+            let negativeInfo = null;
+            if (qty < 0 && qtyChange !== 0) {
+                negativeInfo = await askNegativeStock([{ name, before: product.qty, change: qtyChange, after: qty }],
+                    { confirmText: "Save with negative stock" });
+                if (!negativeInfo) { editProdQty.focus(); return; }
+            }
+
+            const now = new Date();
 
             product.name = name;
             product.qty = qty;
@@ -667,14 +735,21 @@
 
             if (qtyChange !== 0) {
                 if (!product.history) product.history = [];
-                product.history.unshift({
+                const entry = {
                     customer: "Manual Adjustment",
                     type: "edit",
                     qty: qtyChange,
                     balance: qty,
                     date: product.lastUpdated,
                     at: now.toISOString()
-                });
+                };
+                if (negativeInfo) {
+                    entry.negative = true;
+                    entry.remark = negativeInfo.remark;
+                    entry.by = negativeInfo.by;
+                    entry.negativeAt = negativeInfo.time;
+                }
+                product.history.unshift(entry);
             }
 
             // Low stock tracking
@@ -697,7 +772,7 @@
 
             // 🔥 Scroll to edited product
             setTimeout(() => {
-                const element = document.getElementById(`product-${editProductId}`);
+                const element = document.getElementById(`product-${editedId}`);
                 if (element) {
                     element.scrollIntoView({
                         behavior: "smooth",
@@ -923,10 +998,9 @@
 
             const rows = [...table.querySelectorAll("tbody tr")];
 
-            let validEntry = false;
-
+            // 1) Validate every row first so nothing changes if one row is wrong
+            const entries = [];
             for (let r of rows) {
-
                 const productInput = r.querySelector(".prod-input");
                 const qtyInput = r.querySelector(".qty-input");
 
@@ -956,20 +1030,40 @@
                     return;
                 }
 
-                if (mode === "sub" && product.qty < qty) {
-                    showToast(`Not enough stock for "${name}" (Current stock: ${product.qty})`, "error");
-                    qtyInput.focus();
-                    return;
-                }
+                entries.push({ product, qty });
+            }
 
+            if (!entries.length) {
+                showToast("Please enter at least one valid product and quantity", "warning");
+                return;
+            }
+
+            // 2) Subtracting below zero is allowed, but needs a remark + who did it
+            let negativeInfo = null;
+            if (mode === "sub") {
+                const running = new Map();
+                const shortfalls = [];
+                entries.forEach(en => {
+                    const before = running.has(en.product.id) ? running.get(en.product.id) : en.product.qty;
+                    const after = before - en.qty;
+                    running.set(en.product.id, after);
+                    if (after < 0) shortfalls.push({ name: en.product.name, before, change: -en.qty, after });
+                });
+                if (shortfalls.length) {
+                    negativeInfo = await askNegativeStock(shortfalls, { confirmText: "Subtract anyway" });
+                    if (!negativeInfo) return;          // cancelled — nothing saved
+                }
+            }
+
+            // 3) Apply
+            const now = new Date();
+            entries.forEach(({ product, qty }) => {
                 if (mode === "add") product.qty += qty;
                 else product.qty -= qty;
 
-                const now = new Date();
                 product.lastUpdated = now.toLocaleString();
 
-                if (!product.history) product.history = [];
-                product.history.unshift({
+                const entry = {
                     customer: partyName,
                     partyCode,
                     type: mode,
@@ -977,25 +1071,24 @@
                     balance: product.qty,
                     date: product.lastUpdated,
                     at: now.toISOString()
-                });
-
-                // LOW STOCK TRACKING (FIXED)
-                if (product.qty <= product.minQty && !product.lowStockDate) {
-                    product.lowStockDate = new Date().toISOString();
+                };
+                if (mode === "sub" && product.qty < 0 && negativeInfo) {
+                    entry.negative = true;
+                    entry.remark = negativeInfo.remark;
+                    entry.by = negativeInfo.by;
+                    entry.negativeAt = negativeInfo.time;
                 }
 
+                if (!product.history) product.history = [];
+                product.history.unshift(entry);
+
+                if (product.qty <= product.minQty && !product.lowStockDate) {
+                    product.lowStockDate = now.toISOString();
+                }
                 if (product.qty > product.minQty) {
                     delete product.lowStockDate;
                 }
-
-
-                validEntry = true;
-            }
-
-            if (!validEntry) {
-                showToast("Please enter at least one valid product and quantity", "warning");
-                return;
-            }
+            });
 
             await DB.saveAll("products", products);
 
@@ -1028,21 +1121,29 @@
         }
 
 
-        /*F2 AND F3*/
+        /* F2 (handled by shell.js) = search, F4 = edit selected product (F3 = details, below) */
+        window.focusPageSearch = function () {
+            if (inventorySection.style.display === "none") showSection("inventory");
+            const search = document.getElementById("searchProduct");
+            search.scrollIntoView({ behavior: "smooth", block: "center" });
+            search.focus({ preventScroll: true });
+            search.select();
+        };
+
         document.addEventListener("keydown", function (e) {
+            if (document.querySelector(".modal.open")) return;
 
-            if (!activeProductId) return;
-
-            if (e.key === "F2") {
+            if (e.key === "F4") {
                 e.preventDefault();
+                if (!activeProductId) {
+                    showToast("Please select a product first", "warning");
+                    return;
+                }
                 openEditProduct(activeProductId);
-
                 setTimeout(() => {
                     document.getElementById("editProdName").focus();
                 }, 100);
             }
-
-
         });
 
         document.addEventListener("keydown", function (e) {
@@ -1088,6 +1189,203 @@
         }
 
 
+        const escapeHtml = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+        /* ===== IMPORT (Excel / CSV) =====
+           Same columns as the inventory export: Category | Product | Qty | Min Qty
+           (Status / Last Updated columns are ignored). */
+        let importState = { items: [], mode: "add", rowCount: 0, issues: [] };
+
+        async function handleImportFile(input) {
+            const file = input.files[0];
+            input.value = "";
+            if (!file) return;
+
+            let rows;
+            try {
+                rows = await Importer.readRows(file);
+            } catch (e) {
+                console.error(e);
+                showToast("Could not read this file. Please use .xlsx, .xls or .csv", "error");
+                return;
+            }
+
+            const found = Importer.findColumns(rows, {
+                category: h => /^cat/.test(h),
+                product: h => /^(product|item|name|belt)/.test(h),
+                qty: h => /^(qty|quantity|stock)/.test(h),
+                minQty: h => /^min/.test(h)
+            }, ["product", "qty"]);
+
+            if (!found) {
+                showToast("Header row not found. The sheet needs at least Product and Qty columns (Category and Min Qty are optional).", "error");
+                return;
+            }
+
+            products = await DB.getAll("products");
+            const { headerRow, cols } = found;
+            const byName = new Map();
+            const issues = [];
+            let rowCount = 0;
+
+            const cell = (row, key) => cols[key] === undefined ? "" : String(row[cols[key]] ?? "").trim();
+            const toInt = v => /^-?\d+$/.test(v.replace(/,/g, "")) ? parseInt(v.replace(/,/g, ""), 10) : NaN;
+
+            for (let r = headerRow + 1; r < rows.length; r++) {
+                const row = rows[r] || [];
+                const name = cell(row, "product");
+                const category = cell(row, "category");
+                const qtyRaw = cell(row, "qty");
+                const minRaw = cell(row, "minQty");
+
+                if (!name && !category && !qtyRaw && !minRaw) continue;
+                rowCount++;
+
+                if (!name) { issues.push(`Row ${r + 1}: missing product name`); continue; }
+                const qty = toInt(qtyRaw);
+                if (isNaN(qty) || qty < 0) { issues.push(`Row ${r + 1}: "${name}" has an invalid quantity "${qtyRaw}"`); continue; }
+                const minQty = minRaw === "" ? null : toInt(minRaw);
+                if (minQty !== null && (isNaN(minQty) || minQty < 0)) { issues.push(`Row ${r + 1}: "${name}" has an invalid min qty "${minRaw}"`); continue; }
+
+                const key = name.toLowerCase();
+                const existing = products.find(p => p.name.trim().toLowerCase() === key);
+                if (!existing && !category && !(byName.get(key) || {}).category) {
+                    issues.push(`Row ${r + 1}: new product "${name}" needs a category`);
+                    continue;
+                }
+
+                // Same product on several rows: quantities are summed
+                const item = byName.get(key) || { name: existing ? existing.name : name, existing, qty: 0, category: "", minQty: null };
+                item.qty += qty;
+                if (category) item.category = category;
+                if (minQty !== null) item.minQty = minQty;
+                byName.set(key, item);
+            }
+
+            importState = { items: [...byName.values()], mode: "add", rowCount, issues, fileName: file.name };
+            setImportMode("add");
+            document.getElementById("importModal").classList.add("open");
+        }
+
+        function importNewQty(item) {
+            if (!item.existing) return item.qty;
+            return importState.mode === "set" ? item.qty : item.existing.qty + item.qty;
+        }
+
+        function renderImportPreview() {
+            const { items, rowCount, issues, fileName } = importState;
+            document.getElementById("importFileName").textContent = fileName;
+            document.getElementById("importRowCount").textContent = rowCount;
+            document.getElementById("importNewCount").textContent = items.filter(i => !i.existing).length;
+            document.getElementById("importUpdateCount").textContent = items.filter(i => i.existing).length;
+
+            const issuesEl = document.getElementById("importIssues");
+            issuesEl.hidden = !issues.length;
+            issuesEl.innerHTML = issues.length
+                ? `<b>${issues.length} row${issues.length === 1 ? "" : "s"} will be skipped</b><ul>${issues.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`
+                : "";
+
+            document.getElementById("importPreviewBody").innerHTML = items.length
+                ? items.map(i => {
+                    const next = importNewQty(i);
+                    const status = !i.existing ? '<span class="badge badge-info">New</span>'
+                        : next === i.existing.qty ? '<span class="badge">No change</span>'
+                        : '<span class="badge badge-success">Update</span>';
+                    return `<tr>
+                        <td><b>${escapeHtml(i.name)}</b></td>
+                        <td class="muted">${escapeHtml(i.category || (i.existing ? i.existing.category : ""))}</td>
+                        <td class="num">${i.existing ? i.existing.qty : "—"}</td>
+                        <td class="num">${i.qty}</td>
+                        <td class="num"><b>${next}</b></td>
+                        <td class="actions">${status}</td>
+                    </tr>`;
+                }).join("")
+                : `<tr><td colspan="6" class="empty">No valid rows found in this file</td></tr>`;
+
+            document.getElementById("importConfirmBtn").disabled = !items.length;
+        }
+
+        function setImportMode(mode) {
+            importState.mode = mode;
+            document.querySelectorAll("#importModeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+            document.getElementById("importModeHint").textContent = mode === "set"
+                ? "Existing products get exactly the quantity in the file (use this when re-importing an exported sheet)."
+                : "File quantities are added on top of the current stock of existing products.";
+            renderImportPreview();
+        }
+
+        function closeImport() {
+            document.getElementById("importModal").classList.remove("open");
+        }
+
+        async function confirmImport() {
+            const { items, mode } = importState;
+            if (!items.length) return;
+
+            const now = new Date();
+            let nextId = Math.max(Date.now(), ...products.map(p => Number(p.id) || 0)) + 1;
+            let created = 0, updated = 0;
+
+            items.forEach(item => {
+                const newQty = importNewQty(item);
+                let product = item.existing;
+
+                if (!product) {
+                    product = {
+                        id: nextId++,
+                        name: item.name,
+                        category: item.category,
+                        qty: newQty,
+                        minQty: item.minQty ?? 0,
+                        history: []
+                    };
+                    products.push(product);
+                    created++;
+                } else {
+                    if (item.category) product.category = item.category;
+                    if (item.minQty !== null) product.minQty = item.minQty;
+                }
+
+                const delta = newQty - (item.existing ? item.existing.qty : 0);
+                product.qty = newQty;
+                product.lastUpdated = now.toLocaleString();
+
+                if (delta !== 0) {
+                    if (!product.history) product.history = [];
+                    product.history.unshift({
+                        customer: "Excel import",
+                        type: "import",
+                        qty: delta,
+                        balance: newQty,
+                        date: product.lastUpdated,
+                        at: now.toISOString(),
+                        remark: importState.fileName
+                    });
+                    if (item.existing) updated++;
+                }
+
+                if (product.qty <= product.minQty && !product.lowStockDate) product.lowStockDate = now.toISOString();
+                if (product.qty > product.minQty) delete product.lowStockDate;
+            });
+
+            await DB.saveAll("products", products);
+            closeImport();
+            renderProducts();
+            showToast(`Import done: ${created} new product${created === 1 ? "" : "s"}, ${updated} updated`, "success");
+        }
+
+        function downloadImportTemplate() {
+            const ws = XLSX.utils.aoa_to_sheet([
+                ["Category", "Product", "Qty", "Min Qty"],
+                ["A Section", "A-42", 10, 5],
+                ["B Section", "B-60", 4, 6]
+            ]);
+            ws["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 8 }, { wch: 9 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Inventory");
+            XLSX.writeFile(wb, "inventory-import-template.xlsx");
+        }
+
         /* PRODUCT DETAILS */
         function openProductDetails(id) {
             const product = products.find(p => p.id === id);
@@ -1097,12 +1395,12 @@
             const isLow = product.qty <= product.minQty;
 
             // Manual edits are excluded so the totals reflect party movements only
-            const partyMoves = history.filter(h => h.type !== "edit");
+            const partyMoves = history.filter(h => h.type !== "edit" && h.type !== "import");
             const totalAdded = partyMoves.filter(h => h.qty > 0).reduce((sum, h) => sum + h.qty, 0);
             const totalSubtracted = partyMoves.filter(h => h.qty < 0).reduce((sum, h) => sum - h.qty, 0);
 
             document.getElementById("productDetailsTitle").innerHTML =
-                `${product.name}${isLow ? '<span class="badge badge-danger">Low stock</span>' : ''}`;
+                `${escapeHtml(product.name)}${product.qty < 0 ? '<span class="badge badge-danger">Negative stock</span>' : isLow ? '<span class="badge badge-danger">Low stock</span>' : ''}`;
 
             const stats = [
                 ["Category", product.category],
@@ -1128,15 +1426,16 @@
                 // history is stored newest first
                 tbody.innerHTML = history.map(h => {
                     const type = h.type || (h.qty > 0 ? "add" : "sub");
-                    const typeLabel = { add: "Added", sub: "Subtracted", edit: "Adjusted" }[type];
+                    const typeLabel = { add: "Added", sub: "Subtracted", edit: "Adjusted", import: "Imported" }[type];
                     const when = h.at ? new Date(h.at).toLocaleString() : h.date;
                     const party = h.partyCode ? `${h.customer} (${h.partyCode})` : (h.customer || "-");
 
                     return `
                         <tr>
                             <td class="mono muted">${when}</td>
-                            <td>${party}</td>
-                            <td><span class="badge ${{ add: 'badge-success', sub: 'badge-danger', edit: 'badge-info' }[type]}">${typeLabel}</span></td>
+                            <td>${escapeHtml(party)}${h.remark ? `
+                                <div class="hist-remark${h.negative ? " warn" : ""}">${h.negative ? "Below zero · " : ""}${escapeHtml(h.remark)}${h.by ? ` · by <b>${escapeHtml(h.by)}</b>` : ""}</div>` : ""}</td>
+                            <td><span class="badge ${{ add: 'badge-success', sub: 'badge-danger', edit: 'badge-info', import: '' }[type]}">${typeLabel}</span></td>
                             <td class="num ${h.qty > 0 ? 'qty-in' : 'qty-out'}">${h.qty > 0 ? '+' + h.qty : h.qty}</td>
                             <td class="num">${h.balance ?? '-'}</td>
                         </tr>
@@ -1161,12 +1460,16 @@
             const detailsModal = document.getElementById("productDetailsModal");
             if (e.target === editModal) closeEditProduct();
             if (e.target === detailsModal) closeProductDetails();
+            if (e.target === document.getElementById("importModal")) closeImport();
         });
 
         document.addEventListener("keydown", function (e) {
             if (e.key === "Escape") {
+                if (document.getElementById("uiConfirmModal")?.classList.contains("open")) return;
+                if (document.getElementById("negStockModal")?.classList.contains("open")) return;
                 closeEditProduct();
                 closeProductDetails();
+                closeImport();
             }
         });
 

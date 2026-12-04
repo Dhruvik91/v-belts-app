@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Timing Belt Inventory</title>
+    <script src="auth.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="theme.css">
     <script src="vendor/jspdf.umd.min.js"></script>
@@ -14,6 +15,17 @@
     <script src="db.js"></script>
 
     <style>
+        .belt-remark-field { margin-top: 14px; }
+        .belt-remark {
+            flex-basis: 100%;
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            font-size: 13px;
+            color: var(--text-2);
+            margin-top: -4px;
+        }
+        .belt-remark .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--text-4); }
         .add-belt-footer { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
         .kbd {
             font-family: var(--mono);
@@ -48,30 +60,7 @@
         .combo-new b { color: var(--text); font-weight: 600; }
         .card-tools { display: flex; align-items: center; gap: 8px; }
 
-        /* Import modal */
-        .import-file { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-3); }
-        .import-file b { color: var(--text); font-weight: 500; }
-        .import-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-        .import-stats .stat { padding: 12px 14px; }
-        .import-stats .stat-value { font-size: 20px; margin-top: 4px; }
-        .import-issues {
-            background: var(--warning-bg);
-            border: 1px solid var(--warning-border);
-            border-radius: var(--r-card);
-            padding: 10px 14px;
-            font-size: 13px;
-            color: #92400E;
-            max-height: 120px;
-            overflow-y: auto;
-        }
-        .import-issues b { color: var(--warning); }
-        .import-issues ul { margin: 6px 0 0; padding-left: 18px; }
-        .import-preview { max-height: 240px; overflow-y: auto; }
-        .import-preview .table th { position: sticky; top: 0; z-index: 1; }
-        .import-mode .segmented { width: 100%; }
-        .import-mode .segmented button { flex: 1; justify-content: center; }
-        .import-mode .hint { margin-top: 6px; }
-        .import-mode .hint.danger { color: var(--danger); }
+
 
         .belt-search { margin-bottom: 18px; }
 
@@ -183,9 +172,14 @@
                 </div>
             </div>
 
+            <div class="field belt-remark-field">
+                <label for="beltRemark">Remark <span class="hint">(optional)</span></label>
+                <input id="beltRemark" placeholder="e.g. Rack B-3, customer reserved, slight edge damage">
+            </div>
+
             <div class="add-belt-footer">
                 <button class="btn btn-primary" onclick="addTimingBelt()"><script>document.write(icon('plus'))</script>Add timing belt</button>
-                <span class="hint"><span class="kbd">Enter</span> or <span class="kbd">Tab</span> moves to the next field · <span class="kbd">Enter</span> on Quantity adds the belt</span>
+                <span class="hint"><span class="kbd">Enter</span> or <span class="kbd">Tab</span> moves to the next field · <span class="kbd">Enter</span> on Quantity or Remark adds the belt</span>
             </div>
         </section>
 
@@ -204,7 +198,7 @@
 
             <label class="search wide belt-search">
                 <script>document.write(icon('search'))</script>
-                <input type="text" id="searchBelt" placeholder="Search by type, size, brand, length or serial (e.g. H 320 Royal 400)">
+                <input type="text" id="searchBelt" placeholder="Search by type, size, brand, length or serial (e.g. H 320 Royal 400) · F2">
             </label>
 
             <div id="timingBeltApp"></div>
@@ -258,6 +252,53 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeImport()">Cancel</button>
                 <button class="btn btn-primary" id="importConfirmBtn" onclick="confirmImport()"><script>document.write(icon('upload'))</script>Import</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- EDIT BELT MODAL -->
+    <div class="modal" id="editBeltModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Edit timing belt <span class="code-chip" id="editBeltSerial"></span></h3>
+                <button class="icon-btn" title="Close" onclick="closeEditBelt()"><script>document.write(icon('x'))</script></button>
+            </div>
+
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="editBeltType">Type</label>
+                        <input id="editBeltType">
+                    </div>
+                    <div class="field">
+                        <label for="editBeltSize">Size</label>
+                        <input id="editBeltSize">
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="editBeltBrand">Brand</label>
+                    <input id="editBeltBrand" list="editBrandList" autocomplete="off">
+                    <datalist id="editBrandList"></datalist>
+                </div>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="editBeltLength">Current length (mm)</label>
+                        <input id="editBeltLength" type="number" min="1">
+                    </div>
+                    <div class="field">
+                        <label for="editBeltOriginal">Original length (mm)</label>
+                        <input id="editBeltOriginal" type="number" min="1">
+                    </div>
+                </div>
+                <div class="field">
+                    <label for="editBeltRemark">Remark</label>
+                    <textarea id="editBeltRemark" rows="2" placeholder="Optional note about this piece"></textarea>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeEditBelt()">Cancel</button>
+                <button class="btn btn-primary" onclick="saveEditBelt()">Save changes</button>
             </div>
         </div>
     </div>
@@ -503,12 +544,107 @@
 
         function refreshBrandOptions() { brandCombo.refresh(); }
 
+        // Enter in the optional Remark field adds the belt too
+        document.getElementById("beltRemark").addEventListener("keydown", e => {
+            if (e.key === "Enter" && !e.isComposing) {
+                e.preventDefault();
+                addTimingBelt();
+            }
+        });
+
+        /* ===== EDIT A PIECE ===== */
+        let editBeltId = null;
+
+        function openEditBelt(id) {
+            const belt = timingBelts.find(b => b.id === id);
+            if (!belt) return;
+            editBeltId = id;
+
+            document.getElementById("editBeltSerial").textContent = belt.serial || "";
+            document.getElementById("editBeltType").value = belt.type;
+            document.getElementById("editBeltSize").value = belt.size;
+            document.getElementById("editBeltBrand").value = belt.brand;
+            document.getElementById("editBeltLength").value = belt.length;
+            document.getElementById("editBeltOriginal").value = belt.originalLength;
+            document.getElementById("editBeltRemark").value = belt.remark || "";
+
+            const dl = document.getElementById("editBrandList");
+            dl.innerHTML = "";
+            allBrands().forEach(b => {
+                const o = document.createElement("option");
+                o.value = b.name;
+                dl.appendChild(o);
+            });
+
+            document.getElementById("editBeltModal").classList.add("open");
+            setTimeout(() => document.getElementById("editBeltType").focus(), 60);
+        }
+
+        function closeEditBelt() {
+            document.getElementById("editBeltModal").classList.remove("open");
+            editBeltId = null;
+        }
+
+        async function saveEditBelt() {
+            const belt = timingBelts.find(b => b.id === editBeltId);
+            if (!belt) return;
+
+            const type = document.getElementById("editBeltType").value.trim().toUpperCase();
+            const size = document.getElementById("editBeltSize").value.trim();
+            const brand = canonicalBrand(document.getElementById("editBeltBrand").value.trim());
+            const length = parseInt(document.getElementById("editBeltLength").value);
+            const original = parseInt(document.getElementById("editBeltOriginal").value);
+            const remark = document.getElementById("editBeltRemark").value.trim();
+
+            if (!type || !size || !brand || isNaN(length) || length <= 0 || isNaN(original) || original <= 0) {
+                showToast("Please fill type, size, brand and valid lengths.", "warning");
+                return;
+            }
+            if (length > original) {
+                showToast("Current length can't be more than the original length.", "warning");
+                document.getElementById("editBeltLength").focus();
+                return;
+            }
+
+            const before = { type: belt.type, size: belt.size, brand: belt.brand, length: belt.length, originalLength: belt.originalLength, remark: belt.remark || "" };
+            const after = { type, size, brand, length, originalLength: original, remark };
+            const changed = Object.keys(after).filter(k => String(before[k]) !== String(after[k]));
+
+            if (!changed.length) {
+                closeEditBelt();
+                return;
+            }
+
+            const now = new Date().toLocaleString();
+            Object.assign(belt, after);
+            belt.updatedAt = now;
+            if (!belt.history) belt.history = [];
+            belt.history.unshift({
+                edit: true,
+                changes: changed.map(k => ({ field: k, from: before[k], to: after[k] })),
+                date: now
+            });
+
+            await saveTimingBelts();
+            closeEditBelt();
+            selectedType = type;
+            selectedSize = size;
+            selectedBrand = brand;
+            renderTimingBelts();
+            showToast(`${belt.serial || "Piece"} updated`, "success");
+        }
+
+        document.getElementById("editBeltModal").addEventListener("click", e => {
+            if (e.target.id === "editBeltModal") closeEditBelt();
+        });
+
         async function addTimingBelt() {
             const type = document.getElementById("beltType").value.trim().toUpperCase();
             const size = document.getElementById("beltSize").value.trim();
             const brand = canonicalBrand(document.getElementById("beltBrand").value.trim());
             const length = parseInt(document.getElementById("beltLength").value);
             const qty = parseInt(document.getElementById("beltQty").value);
+            const remark = document.getElementById("beltRemark").value.trim();
 
             if (!type || !size || !brand || isNaN(length) || length <= 0 || isNaN(qty) || qty <= 0) {
                 showToast("Please fill all fields with valid information.", "warning");
@@ -527,6 +663,7 @@
                     brand,
                     length,
                     originalLength: length,
+                    remark,
                     createdAt: now,
                     updatedAt: now,
                     history: []
@@ -542,6 +679,7 @@
             document.getElementById("beltBrand").value = "";
             document.getElementById("beltLength").value = "";
             document.getElementById("beltQty").value = "1";
+            document.getElementById("beltRemark").value = "";
 
             // Automatically focus into the newly added type, size, brand
             selectedType = type;
@@ -775,9 +913,11 @@
                                     <div>Created ${belt.createdAt || '-'}</div>
                                     <div>Updated ${belt.updatedAt || belt.createdAt || '-'}</div>
                                 </div>
+                                ${belt.remark ? `<div class="belt-remark">${icon('info')}<span>${escapeHtml(belt.remark)}</span></div>` : ''}
                             </div>
                             <div class="piece-actions">
                                 <button class="btn btn-secondary btn-sm" onclick="openCutModal(${belt.id})">${icon('scissors')}Cut</button>
+                                <button class="icon-btn" title="Edit" onclick="openEditBelt(${belt.id})">${icon('edit')}</button>
                                 <button class="icon-btn danger" title="Delete" onclick="deleteBelt(${belt.id})">${icon('trash')}</button>
                             </div>
                         </div>
@@ -885,23 +1025,13 @@
         const escapeHtml = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
         function findImportColumns(rows) {
-            const tests = {
+            return Importer.findColumns(rows, {
                 type: h => /^type/.test(h),
                 size: h => /^size/.test(h),
                 brand: h => /^br[a-z]*/.test(h),          // tolerates typos like "BRNAD"
-                length: h => /^(len|width)/.test(h)
-            };
-            for (let r = 0; r < Math.min(rows.length, 15); r++) {
-                const cols = {};
-                (rows[r] || []).forEach((cell, c) => {
-                    const h = String(cell).trim().toLowerCase();
-                    Object.entries(tests).forEach(([key, test]) => {
-                        if (cols[key] === undefined && test(h)) cols[key] = c;
-                    });
-                });
-                if (Object.keys(cols).length === 4) return { headerRow: r, cols };
-            }
-            return null;
+                length: h => /^(len|width)/.test(h),
+                remark: h => /^(remark|note)/.test(h)     // optional
+            }, ["type", "size", "brand", "length"]);
         }
 
         // "400, 350" -> [400, 350]; "500 ×2" -> [500, 500]; returns null if any part is invalid
@@ -961,6 +1091,7 @@
                 const size = String(row[cols.size] ?? "").trim();
                 let brand = String(row[cols.brand] ?? "").trim();
                 const lengthCell = String(row[cols.length] ?? "").trim();
+                const remark = cols.remark === undefined ? "" : String(row[cols.remark] ?? "").trim();
 
                 if (!type && !size && !brand && !lengthCell) continue;      // blank row
                 rowCount++;
@@ -979,7 +1110,7 @@
 
                 brand = knownBrand.get([type, size, brand.toLowerCase()].join("|")) || brand;
                 knownBrand.set([type, size, brand.toLowerCase()].join("|"), brand);
-                lengths.forEach(length => pieces.push({ type, size, brand, length }));
+                lengths.forEach(length => pieces.push({ type, size, brand, length, remark }));
             }
 
             importState = { pieces, mode: "add" };
@@ -1064,6 +1195,7 @@
                 brand: p.brand,
                 length: p.length,
                 originalLength: p.length,
+                remark: p.remark || "",
                 createdAt: now,
                 updatedAt: now,
                 history: []
@@ -1084,11 +1216,11 @@
 
         function downloadImportTemplate() {
             const ws = XLSX.utils.aoa_to_sheet([
-                ["TYPE", "SIZE", "BRAND", "LENGTH (MM)"],
-                ["H", "320", "ROYAL", "400, 350"],
-                ["XL", "320", "ROYAL", "500 ×2"]
+                ["TYPE", "SIZE", "BRAND", "LENGTH (MM)", "REMARK"],
+                ["H", "320", "ROYAL", "400, 350", ""],
+                ["XL", "320", "ROYAL", "500 ×2", "Rack B-3"]
             ]);
-            ws["!cols"] = [{ wch: 10 }, { wch: 10 }, { wch: 18 }, { wch: 30 }];
+            ws["!cols"] = [{ wch: 10 }, { wch: 10 }, { wch: 18 }, { wch: 30 }, { wch: 30 }];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Timing Belts");
             XLSX.writeFile(wb, "timing-belts-import-template.xlsx");
@@ -1224,9 +1356,11 @@
         document.addEventListener("keydown", function (e) {
             if (e.key === "Escape") {
                 closeCutModal();
+                closeEditBelt();
                 if (!document.getElementById("uiConfirmModal")?.classList.contains("open")) closeImport();
                 return;
             }
+            // F2 → search box is handled for every page in shell.js
 
         }, true);
 

@@ -119,4 +119,32 @@
     }
 
     window.Exporter = { pdf, excel };
+
+    /* ---------- Import helpers ---------- */
+
+    // Reads the first sheet of an .xlsx / .xls / .csv file into an array of row arrays (strings)
+    async function readRows(file) {
+        if (!window.XLSX) throw new Error("Excel library not loaded");
+        const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        return XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: true });
+    }
+
+    // Finds the header row: tests = { key: header => boolean }. Returns { headerRow, cols } once
+    // every key in `required` is found within the first 15 rows; optional keys are filled when present.
+    function findColumns(rows, tests, required) {
+        for (let r = 0; r < Math.min(rows.length, 15); r++) {
+            const cols = {};
+            (rows[r] || []).forEach((cell, c) => {
+                const h = String(cell).trim().toLowerCase();
+                Object.entries(tests).forEach(([key, test]) => {
+                    if (cols[key] === undefined && h && test(h)) cols[key] = c;
+                });
+            });
+            if (required.every(k => cols[k] !== undefined)) return { headerRow: r, cols };
+        }
+        return null;
+    }
+
+    window.Importer = { readRows, findColumns };
 })();

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="theme.css">
+    <script src="auth.js"></script>
+
+    <style>
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background: var(--canvas);
+        }
+
+        .login-card {
+            width: 100%;
+            max-width: 380px;
+            background: var(--surface);
+            border-radius: var(--r-modal);
+            box-shadow: var(--shadow-card);
+            padding: 32px 28px 28px;
+            animation: rise 0.5s var(--ease) both;
+        }
+
+        .login-brand { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; margin-bottom: 26px; }
+        .login-logo { height: 92px; max-width: 240px; object-fit: contain; margin-bottom: 6px; }
+        .login-brand.has-logo { gap: 10px; }
+        .login-mark {
+            width: 52px;
+            height: 52px;
+            border-radius: var(--r-card);
+            background: var(--ink);
+            color: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font: 600 18px/1 var(--font);
+            letter-spacing: -0.02em;
+        }
+        .login-brand h1 { font-size: 18px; font-weight: 600; }
+        .login-brand p { font-size: 13px; color: var(--text-3); margin-top: -6px; }
+
+        .password-wrap { position: relative; }
+        .password-wrap input { padding-right: 44px; }
+        .password-wrap .icon-btn { position: absolute; right: 4px; top: 4px; color: var(--text-3); }
+
+        .login-error {
+            display: none;
+            font-size: 13px;
+            color: var(--danger-hard);
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            border-radius: var(--r-input);
+            padding: 8px 12px;
+        }
+        .login-error.show { display: block; animation: shake 0.35s var(--ease); }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
+        }
+
+        .login-card .btn { margin-top: 6px; }
+        .login-foot { margin-top: 18px; text-align: center; font-size: 12px; color: var(--text-4); }
+    </style>
+</head>
+
+<body>
+
+    <form class="login-card" id="loginForm" autocomplete="off">
+        <div class="login-brand">
+            <img class="login-logo" data-logo alt="Patel V Belt Corporation">
+            <div class="login-mark" data-logo-fallback>PV</div>
+            <h1>Patel V Belt Corporation</h1>
+            <p>Sign in to the inventory</p>
+        </div>
+
+        <div class="form-stack">
+            <div class="field">
+                <label for="loginId">Login ID</label>
+                <input id="loginId" placeholder="Enter login ID" autocomplete="username" autofocus>
+            </div>
+
+            <div class="field">
+                <label for="loginPassword">Password</label>
+                <div class="password-wrap">
+                    <input id="loginPassword" type="password" placeholder="Enter password" autocomplete="current-password">
+                    <button type="button" class="icon-btn" id="togglePassword" title="Show password">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="login-error" id="loginError">Incorrect login ID or password.</div>
+
+            <button type="submit" class="btn btn-primary btn-lg btn-block" id="loginBtn">Sign in</button>
+        </div>
+
+        <div class="login-foot">In-house access only</div>
+    </form>
+
+    <script>
+        // Already signed in (e.g. back button) → straight to the app
+        if (Auth.isSignedIn()) location.replace("index.html");
+
+        loadLogos();
+
+        const form = document.getElementById("loginForm");
+        const idInput = document.getElementById("loginId");
+        const pwInput = document.getElementById("loginPassword");
+        const errorEl = document.getElementById("loginError");
+        const btn = document.getElementById("loginBtn");
+
+        document.getElementById("togglePassword").addEventListener("click", () => {
+            const show = pwInput.type === "password";
+            pwInput.type = show ? "text" : "password";
+            pwInput.focus();
+        });
+
+        [idInput, pwInput].forEach(el => el.addEventListener("input", () => errorEl.classList.remove("show")));
+
+        // Enter in the ID field moves to the password field
+        idInput.addEventListener("keydown", e => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                pwInput.focus();
+            }
+        });
+
+        form.addEventListener("submit", async e => {
+            e.preventDefault();
+            btn.disabled = true;
+            const ok = await Auth.signIn(idInput.value, pwInput.value);
+            btn.disabled = false;
+            if (ok) {
+                location.replace("index.html");
+                return;
+            }
+            errorEl.classList.remove("show");
+            void errorEl.offsetWidth;            // restart the shake animation
+            errorEl.classList.add("show");
+            pwInput.value = "";
+            pwInput.focus();
+        });
+    </script>
+
+</body>
+
+</html>

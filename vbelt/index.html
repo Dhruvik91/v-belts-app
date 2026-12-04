@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard</title>
+<script src="auth.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="theme.css">
 
@@ -146,7 +147,7 @@ async function addProduct() {
     const qty = parseInt(document.getElementById("qty").value);
     const min = parseInt(document.getElementById("minQty").value);
 
-    if (!name || !cat || isNaN(qty) || isNaN(min)) {
+    if (!name || !cat || isNaN(qty) || isNaN(min) || min < 0) {
         showToast("Please fill all fields with valid information", "warning");
         return;
     }
@@ -163,15 +164,38 @@ async function addProduct() {
         return;
     }
 
+    // Opening stock below zero is allowed, but needs a remark + who did it
+    let negativeInfo = null;
+    if (qty < 0) {
+        negativeInfo = await askNegativeStock([{ name, before: 0, change: qty, after: qty }],
+            { confirmText: "Add with negative stock" });
+        if (!negativeInfo) { document.getElementById("qty").focus(); return; }
+    }
+
+    const now = new Date();
     const product = {
         id: Date.now(),
         name,
         category: cat,
         qty,
         minQty: min,
-        lastUpdated: new Date().toLocaleString(),
+        lastUpdated: now.toLocaleString(),
         history: []
     };
+    if (negativeInfo) {
+        product.history.push({
+            customer: "Opening stock",
+            type: "edit",
+            qty,
+            balance: qty,
+            date: product.lastUpdated,
+            at: now.toISOString(),
+            negative: true,
+            remark: negativeInfo.remark,
+            by: negativeInfo.by,
+            negativeAt: negativeInfo.time
+        });
+    }
 
     // Low stock tracking
     if (qty <= min) {

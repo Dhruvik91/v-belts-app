@@ -493,6 +493,112 @@ window.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    /* ------------------------------------------------------------------
+       Negative stock dialog (shared). Any action that leaves a product
+       below zero must record a remark, who did it, and when.
+       rows: [{ name, before, change, after }]  (change is signed, e.g. -5)
+       Resolves { remark, by, at (ISO), time (local string) } or null.
+       ------------------------------------------------------------------ */
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    window.askNegativeStock = function (rows, options = {}) {
+        return new Promise(resolve => {
+            let modal = document.getElementById("negStockModal");
+            if (!modal) {
+                modal = document.createElement("div");
+                modal.id = "negStockModal";
+                modal.className = "modal";
+                modal.innerHTML = `
+                    <div class="modal-content modal-wide">
+                        <div class="modal-header">
+                            <h3>Stock will go below zero</h3>
+                            <button class="icon-btn" type="button" data-neg="cancel" title="Close">${UI_ICON.x}</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="neg-warning">${UI_ICON.alert}<span id="negStockIntro"></span></div>
+                            <div class="table-wrap">
+                                <table class="table">
+                                    <thead><tr><th>Product</th><th class="num">Current</th><th class="num">Change</th><th class="num">Stock after</th></tr></thead>
+                                    <tbody id="negStockRows"></tbody>
+                                </table>
+                            </div>
+                            <div class="field">
+                                <label for="negStockRemark">Remark <span class="neg-meta">(required)</span></label>
+                                <textarea id="negStockRemark" rows="2" placeholder="Why is this stock going negative? e.g. Urgent dispatch, stock arriving Monday"></textarea>
+                            </div>
+                            <div class="form-grid">
+                                <div class="field">
+                                    <label for="negStockBy">Done by <span class="neg-meta">(required)</span></label>
+                                    <input id="negStockBy" placeholder="Name of the person">
+                                </div>
+                                <div class="field">
+                                    <span class="label">Date &amp; time</span>
+                                    <input id="negStockTime" class="mono" readonly>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-secondary" type="button" data-neg="cancel">Cancel</button>
+                            <button class="btn btn-danger" type="button" data-neg="ok" id="negStockOk">Allow negative stock</button>
+                        </div>
+                    </div>`;
+                document.body.appendChild(modal);
+            }
+
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();  // close open dropdowns
+
+            const now = new Date();
+            modal.querySelector("#negStockIntro").textContent = options.message ||
+                "Not enough stock. You can still continue, but a remark and the name of the person doing it are required. Both are saved with the date and time in the product's history.";
+            modal.querySelector("#negStockOk").textContent = options.confirmText || "Allow negative stock";
+            modal.querySelector("#negStockRows").innerHTML = rows.map(r => `
+                <tr>
+                    <td><b>${esc(r.name)}</b></td>
+                    <td class="num">${r.before ?? "—"}</td>
+                    <td class="num ${r.change < 0 ? "qty-out" : "qty-in"}">${r.change > 0 ? "+" : ""}${r.change}</td>
+                    <td class="num qty-out">${r.after}</td>
+                </tr>`).join("");
+
+            const remarkEl = modal.querySelector("#negStockRemark");
+            const byEl = modal.querySelector("#negStockBy");
+            remarkEl.value = "";
+            try { byEl.value = localStorage.getItem("vb_lastOperator") || ""; } catch (e) { byEl.value = ""; }
+            modal.querySelector("#negStockTime").value = now.toLocaleString();
+
+            const finish = result => {
+                modal.classList.remove("open");
+                modal.removeEventListener("click", onClick);
+                document.removeEventListener("keydown", onKey, true);
+                resolve(result);
+            };
+            const submit = () => {
+                const remark = remarkEl.value.trim();
+                const by = byEl.value.trim();
+                if (!remark) { window.showToast("Please enter a remark", "warning"); remarkEl.focus(); return; }
+                if (!by) { window.showToast("Please enter who is doing this", "warning"); byEl.focus(); return; }
+                try { localStorage.setItem("vb_lastOperator", by); } catch (e) { /* ignore */ }
+                const at = new Date();
+                finish({ remark, by, at: at.toISOString(), time: at.toLocaleString() });
+            };
+            const onClick = e => {
+                if (e.target === modal) return finish(null);
+                const btn = e.target.closest("[data-neg]");
+                if (!btn) return;
+                if (btn.dataset.neg === "ok") submit(); else finish(null);
+            };
+            // Capture phase so page-level Escape handlers don't also close the form underneath
+            const onKey = e => {
+                if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); finish(null); }
+                else if (e.key === "Enter" && e.target === byEl) { e.preventDefault(); e.stopPropagation(); submit(); }
+            };
+
+            modal.addEventListener("click", onClick);
+            document.addEventListener("keydown", onKey, true);
+            modal.classList.add("open");
+            setTimeout(() => remarkEl.focus(), 60);
+        });
+    };
+
     // Override window.alert to automatically show beautiful toast
     window.alert = function (message) {
         window.showToast(message, "warning", 4000);

@@ -42,6 +42,7 @@
         info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/>',
         sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 9.5V20"/>',
         upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 15v3.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V15"/>',
+        logout: '<path d="M14 4.5H6.5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1H14"/><path d="M10.5 12h10M17 8.5l3.5 3.5-3.5 3.5"/>',
         ruler: '<path d="M3.5 15.5 15.5 3.5l5 5-12 12z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/>'
     };
 
@@ -50,6 +51,7 @@
     };
 
     const onProducts = /products\.html$/.test(location.pathname);
+    const onTiming = /timing-belt\.html$/.test(location.pathname);
 
     const QUICK = [
         { key: 'addProduct', label: 'Add product', href: 'index.html#addProduct' },
@@ -82,7 +84,7 @@
         if (!sb) return;
         sb.innerHTML = `
             <div class="sb-top">
-                <a class="sb-account" href="index.html">${icon('user')}<span>Patel V Belt Corp.</span></a>
+                <a class="sb-account" href="index.html" title="Dashboard"><img class="sb-logo" data-logo alt="Logo"><span class="sb-logo-fallback" data-logo-fallback>${icon('user')}</span><span class="sb-company">Patel V Belt Corp.</span></a>
             </div>
             <nav class="sb-scroll">
                 <div class="sb-section">
@@ -96,6 +98,7 @@
                     <div class="sb-label">More</div>
                     <button class="sb-link" type="button" data-action="shortcuts">${icon('keyboard')}<span>Keyboard shortcuts</span></button>
                     <div id="sbStorage"></div>
+                    <button class="sb-link" type="button" data-action="signout">${icon('logout')}<span>Sign out</span></button>
                 </div>
             </nav>
             <div class="sb-footer">
@@ -110,6 +113,7 @@
         sb.addEventListener('click', e => {
             const btn = e.target.closest('[data-action="shortcuts"]');
             if (btn) showShortcuts();
+            if (e.target.closest('[data-action="signout"]')) signOut();
             // close the drawer after navigating on narrow windows
             if (e.target.closest('a')) document.body.classList.remove('sb-open');
         });
@@ -172,9 +176,17 @@
         setActive();
     }
 
+    async function signOut() {
+        const ok = window.showConfirm
+            ? await window.showConfirm('You will need the login ID and password to open the app again.', { title: 'Sign out?', confirmText: 'Sign out', isDanger: false })
+            : true;
+        if (ok && window.Auth) Auth.signOut();
+    }
+
     function showShortcuts() {
         const msg = 'Ctrl+D Dashboard · Ctrl+I Inventory · Ctrl+A Bulk add · Ctrl+S Bulk subtract' +
-            (onProducts ? ' · F2 Edit product · F3 Product details' : '');
+            ' · F2 Search' +
+            (onProducts ? ' · F3 Product details · F4 Edit product' : '');
         if (window.showToast) window.showToast(msg, 'info', 6000);
     }
 
@@ -194,11 +206,33 @@
         }
     }, true);
 
+    /* F2 → search box, on every page. A page can override with window.focusPageSearch()
+       (e.g. Inventory first switches back to the inventory section). */
+    function focusSearch() {
+        if (typeof window.focusPageSearch === 'function') return window.focusPageSearch();
+        const input = [...document.querySelectorAll('.search input')].find(el => el.offsetParent !== null);
+        if (!input) {
+            if (window.showToast) window.showToast('There is no search box on this page', 'info');
+            return;
+        }
+        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input.focus({ preventScroll: true });
+        input.select();
+    }
+
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'F2' || e.ctrlKey || e.altKey || e.metaKey) return;
+        e.preventDefault();
+        if (document.querySelector('.modal.open, .modal-overlay.open')) return;   // don't jump out of a dialog
+        focusSearch();
+    }, true);
+
     window.addEventListener('hashchange', () => setActive());
 
-    window.Shell = { setActive, toggleSidebar, showShortcuts };
+    window.Shell = { setActive, toggleSidebar, showShortcuts, focusSearch };
 
     renderSidebar();
+    if (window.loadLogos) loadLogos(document.getElementById('sidebar'));
     setActive();
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', renderTopbar);
